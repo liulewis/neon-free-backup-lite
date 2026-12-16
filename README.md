@@ -42,7 +42,7 @@ Database only. `neon_auth` is excluded on purpose (it belongs to Neon's managed 
 
 ## Want the full kit?
 
-The full Neon Postgres Backup Kit (presale, $29 early-bird) adds GPG encryption, a restore drill with a runbook, a watchdog that alerts you if the backup stops running, and an egress calculator — [presale page]([GUMROAD_URL]).
+The full Neon Postgres Backup Kit (presale, $29 early-bird) adds GPG encryption, a restore drill with a runbook, a watchdog that alerts you if the backup stops running, and an egress calculator — [presale page](https://franklinlewis711.gumroad.com/l/haclek).
 
 ## License
 
