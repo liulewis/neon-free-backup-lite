@@ -1,0 +1,81 @@
+# Neon Backup — Free Lite Version (live-tested 2026-11-14)
+#
+# Minimal runnable weekly pg_dump of a Neon Postgres database to Cloudflare R2.
+# That is all it does — on purpose.
+#
+# What the lite version does NOT include (paid kit, $29 early-bird presale):
+#   - No GPG encryption (dump is uploaded unencrypted — R2 bucket is private,
+#     but anyone with your R2 credentials can read it)
+#   - No restore drill or runbook (no proof a restore actually works)
+#   - No watchdog (GitHub silently disables scheduled workflows in PUBLIC
+#     repos after 60 days without activity — the paid kit watches for this)
+#   - No egress calculator, no full preflight validator
+#
+# SETUP (10 minutes):
+#   1. Use a PRIVATE repo. GitHub disables scheduled workflows in public
+#      repos after 60 days without activity — silently.
+#   2. Create an R2 bucket + API token (Object Read/Write on that bucket).
+#   3. Copy the DIRECT connection string from Neon Dashboard > Connection
+#      Details. It looks like:
+#        postgresql://user:pass@ep-xxx.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+#      The host must NOT contain "-pooler". The pooler host (PgBouncer
+#      transaction mode) cannot run pg_dump — and the error message will
+#      never tell you that, it just fails. Use the direct host.
+#   4. Add repo secrets: NEON_DB_URL, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
+#      R2_SECRET_ACCESS_KEY, R2_BUCKET.
+#   5. Copy THIS folder's files to your repo root (workflows in a subfolder
+#      do NOT run on their own).
+#   6. Actions > Neon Backup (Lite) > Run workflow. Check R2.
+#
+# EGRESS WARNING: Neon's free tier allows 5 GB/month of egress per project,
+# counted on UNCOMPRESSED bytes. A 500 MB database dumped weekly is ~2 GB/month
+# (fine); dumped daily it is ~15 GB/month (over the cap). Keep it weekly.
+#
+# SCOPE: database only. neon_auth is EXCLUDED on purpose (it belongs to
+# Neon's managed auth; restoring it into a new project/branch fails).
+# If you use Neon Auth, back up your auth users separately.
+#
+# Live-tested 2026-11-14 on a free Neon project (backup + branch restore).
+
+name: Neon Backup (Lite)
+
+on:
+  schedule:
+    # Weekly, Sundays 03:42 UTC. ("42 3 * * *" would be DAILY — don't use it:
+    # Neon's free tier egress cap is 5 GB/month, counted on uncompressed bytes.)
+    - cron: "42 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 18 client and AWS CLI
+        run: |
+          # pg_dump's major version must be >= the server's. Neon new
+          # projects default to Postgres 18; pg_dump 17 cannot dump PG 18.
+          # ubuntu-latest's bundled client version drifts with the image,
+          # so pin PG 18 explicitly via the PGDG repo.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq curl ca-certificates gnupg lsb-release
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18 awscli
+          pg_dump --version
+
+      - name: Back up Neon to R2
+        env:
+          NEON_DB_URL: ${{ secrets.NEON_DB_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: bash scripts/neon-backup-lite.sh
